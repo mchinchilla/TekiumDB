@@ -12,7 +12,10 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
+    <!-- Fija el Roslyn más viejo que el generador acepta: el compilador del usuario carga el generador
+         con su propio Roslyn, y uno más viejo que esta versión no lo carga (CS9057). No se ejecuta ni
+         viaja en el paquete, así que subirla no corrige ningún CVE: sólo sube el SDK mínimo. -->
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" VersionOverride="4.14.0" PrivateAssets="all" />
     <PackageReference Include="Microsoft.CodeAnalysis.Analyzers" PrivateAssets="all" />
   </ItemGroup>
 

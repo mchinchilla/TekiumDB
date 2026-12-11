@@ -1,6 +1,7 @@
 // Copyright (c) Tekium. Licensed under the MIT License.
 
 using System.Linq.Expressions;
+using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using TekiumDB.Linq;
@@ -238,8 +239,16 @@ public abstract class LinqTests : DatabaseTests
         {
             var errors = Compile(statement);
             Assert.True(errors.Count > 0, $"This compiled, and it must not: {statement}");
-            // Y por lo que debe: el operador no existe sobre la consulta, o la conversión no existe.
-            Assert.All(errors, static error => Assert.Matches("CS(1061|1936|8414|0029)", error));
+            // Y por lo que debe: el operador no existe sobre la consulta, o la conversión no existe. Desde
+            // Roslyn 5, un operador que sólo tiene la extensión de IEnumerable se informa como CS0411 (no
+            // se pueden inferir sus tipos) en vez de CS1061: la consulta sigue sin ser un IEnumerable.
+            foreach (var error in errors)
+            {
+                Assert.True(
+                    Regex.IsMatch(error, "CS(1061|1936|8414|0029)") ||
+                    Regex.IsMatch(error, @"CS0411: .*'(Enumerable|Queryable|AsyncEnumerable)\."),
+                    $"{statement} => {error}");
+            }
         }
 
         static List<string> Compile(string statement)

@@ -10,7 +10,7 @@
     <PackageVersion Include="Dapper" Version="2.1.100" />
     <PackageVersion Include="Microsoft.CodeAnalysis.Analyzers" Version="5.12.0" />
     <PackageVersion Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="5.6.0" />
-    <!-- Sólo el generador de código lo usa, en tiempo de compilación. Una versión que cualquier SDK reciente pueda cargar. -->
+    <!-- Las pruebas compilan con ésta; el generador la fija en 4.14.0 (VersionOverride) para que cualquier SDK reciente lo cargue. -->
     <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.12.0" />
     <PackageVersion Include="Microsoft.Data.Sqlite" Version="11.0.1" />
     <!-- Sólo TekiumDB.EntityFrameworkCore; el de Sqlite, sólo en pruebas, para comparar. Licencia MIT. -->
