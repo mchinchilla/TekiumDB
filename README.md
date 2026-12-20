@@ -831,7 +831,7 @@ What is worth knowing before adopting it:
 - **No triggers, materialized views, replication or cascading deletes.** Instead: declarative constraints, expression indexes and the change feed.
 - **The vector index** does not recover the space of deleted vectors until it is dropped, and cannot be queried from SQL.
 - **The Entity Framework Core provider is async only.** Its foreign keys refuse but never cascade.
-- **The file format is not stable** yet: it may still change between `0.1.x` versions.
+- **The file format is not stable** yet: it may still change between `0.1.x` versions. What is guaranteed: a file of the current format version opens with every later build (the tests keep reference files written by 0.1.6), and if the version is ever raised, that same change brings a way to convert older files.
 
 ## Building and testing
 

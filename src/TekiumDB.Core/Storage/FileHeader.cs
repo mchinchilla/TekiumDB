@@ -115,7 +115,11 @@ internal static class FileHeader
         var version = BinaryPrimitives.ReadUInt16LittleEndian(header[VersionOffset..]);
         if (version != FormatVersion)
         {
-            message = $"The file uses format version {version}; this build reads version {FormatVersion}.";
+            // Which way it is off decides what to do: a newer build for a newer file; for an older one, a build
+            // that converts it (raising the version brings that along: CLAUDE.md, Phase 21). Neither is damage.
+            message = version > FormatVersion
+                ? $"The file uses format version {version}, written by a newer build of TekiumDB; this build reads version {FormatVersion}. Open it with that build or a later one."
+                : $"The file uses an older format, version {version}; this build reads version {FormatVersion}. It is not damaged: convert it with the build that brought version {FormatVersion}.";
             return Problem.UnsupportedFormat;
         }
 

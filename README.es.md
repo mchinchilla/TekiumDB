@@ -831,7 +831,7 @@ Lo que conviene saber antes de adoptarla:
 - **Sin triggers, vistas materializadas, replicación ni borrado en cascada.** En su lugar: restricciones declarativas, índices sobre expresiones y change feed.
 - **El índice vectorial** no recupera el espacio de los vectores borrados hasta eliminarlo, y no se consulta desde SQL.
 - **El proveedor de Entity Framework Core es sólo asíncrono.** Sus claves foráneas impiden pero nunca borran en cascada.
-- **Formato de archivo sin estabilizar**: todavía puede cambiar entre versiones `0.1.x`.
+- **Formato de archivo sin estabilizar**: todavía puede cambiar entre versiones `0.1.x`. Lo que sí está garantizado: un archivo de la versión de formato en curso lo abre todo build posterior (hay archivos de referencia escritos con la 0.1.6 en las pruebas), y si un día sube la versión, ese mismo cambio trae con qué convertir los archivos viejos.
 
 ## Compilar y probar
 
