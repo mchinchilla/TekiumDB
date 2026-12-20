@@ -38,13 +38,6 @@ jobs:
         with:
           global-json-file: global.json
 
-      # Con Xcode 15 y 16 el SDK enlaza con -ld_classic, que en osx-x64 rechaza un puntero sin alinear de
-      # libSystem.Net.Security.Native y el smoke de AOT no enlaza; con un Xcode más nuevo sí.
-      - name: Newest Xcode
-        if: runner.os == 'macOS'
-        run: |
-          sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
-          xcodebuild -version
       - name: Build
         run: dotnet build -c Release
 
@@ -85,13 +78,6 @@ jobs:
         with:
           global-json-file: global.json
 
-      # Con Xcode 15 y 16 el SDK enlaza con -ld_classic, que en osx-x64 rechaza un puntero sin alinear de
-      # libSystem.Net.Security.Native y el smoke de AOT no enlaza; con un Xcode más nuevo sí.
-      - name: Newest Xcode
-        if: runner.os == 'macOS'
-        run: |
-          sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
-          xcodebuild -version
       - name: Pack, install and run
         if: ${{ !matrix.alpine }}
         run: scripts/pack-tool.sh ${{ matrix.rid }} 0.1.0-ci artifacts/tool artifacts/release
