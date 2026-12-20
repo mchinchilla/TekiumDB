@@ -19,7 +19,16 @@ public sealed class CliTests : IDisposable
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    public void Dispose() => Directory.Delete(_directory, recursive: true);
+    public void Dispose()
+    {
+        // Windows no borra un archivo de sólo lectura, ni el directorio que lo contiene.
+        foreach (var file in Directory.EnumerateFiles(_directory))
+        {
+            File.SetAttributes(file, FileAttributes.Normal);
+        }
+
+        Directory.Delete(_directory, recursive: true);
+    }
 
     [Fact]
     public async Task Help_is_shown_on_request_and_asking_for_nothing_is_an_error()
@@ -129,6 +138,33 @@ public sealed class CliTests : IDisposable
         Assert.Equal(CliApp.Problems, code);
         Assert.Contains("ERROR: Page 3", output, StringComparison.Ordinal);
         Assert.Equal(CliApp.Ok, (await RunAsync("check", repaired)).Code);
+    }
+
+    [Fact]
+    public async Task A_file_that_cannot_be_written_is_still_read_and_copied()
+    {
+        // Lo que sólo lee no pide permiso de escritura: un archivo de sólo lectura (el atributo en
+        // Windows, sin bits de escritura en Unix) se revisa y se copia igual, y no cambia.
+        var file = await CreateAsync("read-only.tkdb");
+        var before = await File.ReadAllBytesAsync(file, Ct);
+        File.SetAttributes(file, FileAttributes.ReadOnly);
+
+        var (code, output, error) = await RunAsync("info", file);
+        Assert.Equal((CliApp.Ok, string.Empty), (code, error));
+        Assert.Contains("not encrypted", output, StringComparison.Ordinal);
+
+        (code, _, error) = await RunAsync("check", file);
+        Assert.Equal((CliApp.Ok, string.Empty), (code, error));
+
+        var compacted = Path.Combine(_directory, "from-read-only.tkdb");
+        (code, _, error) = await RunAsync("compact", file, "-o", compacted);
+        Assert.Equal((CliApp.Ok, string.Empty), (code, error));
+
+        var repaired = Path.Combine(_directory, "repaired-from-read-only.tkdb");
+        (code, _, error) = await RunAsync("repair", file, "-o", repaired);
+        Assert.Equal((CliApp.Ok, string.Empty), (code, error));
+
+        Assert.Equal(before, await File.ReadAllBytesAsync(file, Ct));
     }
 
     [Fact]

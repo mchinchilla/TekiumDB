@@ -22,6 +22,15 @@ internal sealed class FileStorageDevice : IStorageDevice
         new(File.OpenHandle(
             path, mode, FileAccess.ReadWrite, FileShare.None, FileOptions.Asynchronous | FileOptions.RandomAccess));
 
+    /// <summary>
+    /// Opens an existing file only to read it, so a file that cannot be written is read all the same. Other
+    /// readers may open it meanwhile, a writer may not: what is read does not change underneath. Writing to the
+    /// device fails.
+    /// </summary>
+    public static FileStorageDevice OpenForReading(string path) =>
+        new(File.OpenHandle(
+            path, FileMode.Open, FileAccess.Read, FileShare.Read, FileOptions.Asynchronous | FileOptions.RandomAccess));
+
     public async ValueTask ReadAsync(long offset, Memory<byte> destination, CancellationToken cancellationToken)
     {
         while (!destination.IsEmpty)

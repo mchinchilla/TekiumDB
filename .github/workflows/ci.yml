@@ -24,7 +24,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        include:
+          - { os: ubuntu-latest, rid: linux-x64 }
+          - { os: windows-latest, rid: win-x64 }
+          - { os: macos-latest, rid: osx-arm64 }
     defaults:
       run:
         shell: bash
@@ -42,8 +45,53 @@ jobs:
         run: dotnet test -c Release --no-build
 
       # Criterio de salida de la Fase 0: publicar con Native AOT en los tres sistemas y ejecutar el binario.
-      - name: Publish (Native AOT)
-        run: dotnet publish tests/TekiumDB.AotSmoke -c Release -o artifacts/aot
+      # Lo mismo que hace publish.yml para cada RID: tkdb nativo empaquetado, instalado y ejecutado, y el smoke de AOT.
+      - name: Native AOT (tkdb and smoke)
+        run: scripts/pack-tool.sh ${{ matrix.rid }} 0.1.0-ci artifacts/tool artifacts/release
 
-      - name: Run AOT smoke
-        run: ./artifacts/aot/TekiumDB.AotSmoke
+  # Los ocho RID de publish.yml, cada uno en su runner, sin publicar nada. Sólo a mano (workflow_dispatch),
+  # para probar en una rama lo que publish.yml hará en main.
+  native:
+    name: ${{ matrix.rid }}
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { rid: linux-x64, os: ubuntu-latest }
+          - { rid: linux-arm64, os: ubuntu-24.04-arm }
+          - { rid: linux-musl-x64, os: ubuntu-latest, alpine: true }
+          - { rid: linux-musl-arm64, os: ubuntu-24.04-arm, alpine: true }
+          - { rid: osx-arm64, os: macos-latest }
+          - { rid: osx-x64, os: macos-15-intel }
+          - { rid: win-x64, os: windows-latest }
+          - { rid: win-arm64, os: windows-11-arm }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        if: ${{ !matrix.alpine }}
+        with:
+          global-json-file: global.json
+
+      - name: Pack, install and run
+        if: ${{ !matrix.alpine }}
+        run: scripts/pack-tool.sh ${{ matrix.rid }} 0.1.0-ci artifacts/tool artifacts/release
+
+      - name: Pack, install and run (Alpine)
+        if: ${{ matrix.alpine }}
+        run: >
+          docker run --rm -v "$PWD":/src -w /src
+          mcr.microsoft.com/dotnet/sdk:11.0-alpine
+          sh -c 'apk add -q bash clang build-base zlib-dev lld
+          && scripts/pack-tool.sh ${{ matrix.rid }} 0.1.0-ci artifacts/tool artifacts/release'
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-${{ matrix.rid }}
+          path: artifacts/release/
+          if-no-files-found: error

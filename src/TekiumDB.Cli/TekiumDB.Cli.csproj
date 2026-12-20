@@ -9,9 +9,31 @@
     <Description>TekiumDB: the tkdb command-line tool to inspect, check, compact and repair .tkdb files.</Description>
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>tkdb</ToolCommandName>
-    <!-- dotnet publish da un ejecutable nativo, sin runtime que instalar. -->
+    <!-- Un ejecutable nativo por plataforma, sin runtime que instalar. dotnet pack sin -r da el paquete
+         que apunta a los demás (TekiumDB.Tool) y el de respaldo TekiumDB.Tool.any, para los RID que no están,
+         que sí pide el runtime de .NET; cada TekiumDB.Tool.<rid> se empaqueta con -r en su propio sistema
+         operativo. dotnet tool install elige el que corresponde. -->
     <PublishAot>true</PublishAot>
+    <RuntimeIdentifiers>linux-x64;linux-arm64;linux-musl-x64;linux-musl-arm64;osx-arm64;osx-x64;win-x64;win-arm64;any</RuntimeIdentifiers>
+    <ToolPackageRuntimeIdentifiers>linux-x64;linux-arm64;linux-musl-x64;linux-musl-arm64;osx-arm64;osx-x64;win-x64;win-arm64;any</ToolPackageRuntimeIdentifiers>
+    <!-- Lo que se instala es el ejecutable y nada más: sin símbolos ni documentación XML al lado. Un
+         .snupkg tampoco: el paquete que apunta no lleva código (sería el error NU5017), los nativos no
+         llevan pdb, y la del núcleo ya va en el .snupkg de TekiumDB. -->
+    <IncludeSymbols>false</IncludeSymbols>
+    <CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>
+    <AllowedReferenceRelatedFileExtensions>none</AllowedReferenceRelatedFileExtensions>
+    <PublishDocumentationFiles>false</PublishDocumentationFiles>
+    <PublishReferencesDocumentationFiles>false</PublishReferencesDocumentationFiles>
   </PropertyGroup>
+
+  <!-- Sin -r, el SDK haría también los RID que este sistema sabe compilar, incluso de otra arquitectura que
+       aquí no se puede ejecutar. Junto al que apunta sólo se hace "any" (sin AOT: el SDK lo apaga fuera de un
+       RID); cada RID nativo lo empaqueta con -r el runner de su plataforma, que también lo ejecuta. -->
+  <Target Name="PackOnlyTheFallbackWithThePointer" BeforeTargets="ComputeToolPackageRuntimeIdentifiersToPack">
+    <ItemGroup>
+      <ToolPackageRuntimeIdentifiersToPack Include="any" />
+    </ItemGroup>
+  </Target>
 
   <ItemGroup>
     <InternalsVisibleTo Include="TekiumDB.Core.Tests" />

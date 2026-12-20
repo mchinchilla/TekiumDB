@@ -156,7 +156,7 @@ public static class TkMaintenance
         try
         {
             return await CopyAsync(
-                () => FileStorageDevice.Open(source, FileMode.Open),
+                () => FileStorageDevice.OpenForReading(source),
                 _ =>
                 {
                     var device = FileStorageDevice.Open(destination, FileMode.CreateNew);

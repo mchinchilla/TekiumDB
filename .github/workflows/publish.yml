@@ -1,7 +1,16 @@
 name: Publish
 
-# Cada push a main que toque código publica en nuget.org la versión 0.1.<número de ejecución>,
-# después de compilar, correr las pruebas y el smoke de Native AOT en Linux.
+# Cada push a main que toque código publica en nuget.org la versión 0.1.<número de ejecución>, y un
+# Release de GitHub (v0.1.<número>) con tkdb nativo para cada plataforma.
+#
+# - build: compila y corre las pruebas en Linux, y empaqueta todos los paquetes, con TekiumDB.Tool (el
+#   que apunta a los RID) y TekiumDB.Tool.any (el de respaldo, que pide el runtime de .NET).
+# - native: un job por RID, en un runner de esa plataforma: TekiumDB.Tool.<rid> con Native AOT, instalado
+#   y ejecutado como lo haría un usuario, más el smoke de AOT (scripts/pack-tool.sh).
+# - publish: si todo lo anterior pasó, sube primero los paquetes de cada RID y al final TekiumDB.Tool,
+#   que no puede instalarse antes de que estén los otros.
+# - release: el mismo número como Release de GitHub, con un .tar.gz o .zip de tkdb por RID.
+#
 # La publicación usa trusted publishing (OIDC): no hay API key guardada. La política de nuget.org
 # autoriza este archivo (publish.yml), el environment "production" y los paquetes TekiumDB*.
 
@@ -45,14 +54,9 @@ jobs:
       - name: Test
         run: dotnet test -c Release --no-build
 
-      - name: Publish (Native AOT)
-        run: dotnet publish tests/TekiumDB.AotSmoke -c Release -o artifacts/aot
-
-      - name: Run AOT smoke
-        run: ./artifacts/aot/TekiumDB.AotSmoke
-
+      # Sin --no-build: TekiumDB.Tool.any sale de un build propio (sin RID), que el build de arriba no hizo.
       - name: Pack
-        run: dotnet pack -c Release --no-build -p:Version=$VERSION -o artifacts/packages
+        run: dotnet pack -c Release -p:Version=$VERSION -o artifacts/packages
 
       - uses: actions/upload-artifact@v7
         with:
@@ -60,9 +64,61 @@ jobs:
           path: artifacts/packages/
           if-no-files-found: error
 
+  native:
+    name: ${{ matrix.rid }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { rid: linux-x64, os: ubuntu-latest }
+          - { rid: linux-arm64, os: ubuntu-24.04-arm }
+          - { rid: linux-musl-x64, os: ubuntu-latest, alpine: true }
+          - { rid: linux-musl-arm64, os: ubuntu-24.04-arm, alpine: true }
+          - { rid: osx-arm64, os: macos-latest }
+          - { rid: osx-x64, os: macos-15-intel }
+          - { rid: win-x64, os: windows-latest }
+          - { rid: win-arm64, os: windows-11-arm }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        if: ${{ !matrix.alpine }}
+        with:
+          global-json-file: global.json
+
+      - name: Pack, install and run
+        if: ${{ !matrix.alpine }}
+        run: scripts/pack-tool.sh ${{ matrix.rid }} $VERSION artifacts/tool artifacts/release
+
+      # musl se compila en Alpine. Con docker run y no con container:, porque las acciones de JavaScript
+      # no corren dentro de un contenedor Alpine en un runner ARM64.
+      - name: Pack, install and run (Alpine)
+        if: ${{ matrix.alpine }}
+        run: >
+          docker run --rm -v "$PWD":/src -w /src -e VERSION
+          mcr.microsoft.com/dotnet/sdk:11.0-alpine
+          sh -c 'apk add -q bash clang build-base zlib-dev lld
+          && scripts/pack-tool.sh ${{ matrix.rid }} $VERSION artifacts/tool artifacts/release'
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tool-${{ matrix.rid }}
+          path: artifacts/tool/
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-${{ matrix.rid }}
+          path: artifacts/release/
+          if-no-files-found: error
+
   publish:
     name: Push to nuget.org
-    needs: build
+    needs: [build, native]
     runs-on: ubuntu-latest
     environment: production
     permissions:
@@ -74,6 +130,12 @@ jobs:
           name: packages
           path: packages
 
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: tool-*
+          path: packages
+          merge-multiple: true
+
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'   # sólo para `dotnet nuget push`
@@ -84,9 +146,40 @@ jobs:
         with:
           user: mchinchilla73      # perfil de nuget.org dueño de la política, no el correo
 
+      # TekiumDB.Tool va al final: quien lo instale antes de que estén los paquetes de su RID no podría.
       - name: Push
-        run: >
-          dotnet nuget push "packages/*.nupkg"
-          --api-key ${{ steps.login.outputs.NUGET_API_KEY }}
-          --source https://api.nuget.org/v3/index.json
-          --skip-duplicate
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: |
+          pointer="packages/TekiumDB.Tool.$VERSION.nupkg"
+          test -f "$pointer"
+          for package in packages/*.nupkg; do
+            [ "$package" = "$pointer" ] && continue
+            dotnet nuget push "$package" --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
+          done
+          dotnet nuget push "$pointer" --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
+
+  release:
+    name: GitHub Release
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write     # crear el tag y el Release
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: release-*
+          path: release
+          merge-multiple: true
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd release
+          sha256sum * > SHA256SUMS
+          gh release create "v$VERSION" * \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "TekiumDB $VERSION" \
+            --notes "Paquetes en nuget.org con la versión $VERSION. tkdb nativo para cada plataforma, sin runtime que instalar; también se instala con \`dotnet tool install -g TekiumDB.Tool\`."

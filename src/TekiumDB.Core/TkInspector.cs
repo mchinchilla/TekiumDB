@@ -24,7 +24,7 @@ public static class TkInspector
         string path, ReadOnlyMemory<char> password = default, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
-        return InspectAsync(() => FileStorageDevice.Open(path, FileMode.Open), password, cancellationToken);
+        return InspectAsync(() => FileStorageDevice.OpenForReading(path), password, cancellationToken);
     }
 
     /// <summary>Examines a database on the device <paramref name="open"/> returns, which is closed afterwards.</summary>
