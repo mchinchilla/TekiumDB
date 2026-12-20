@@ -37,4 +37,9 @@
     <Using Include="Xunit" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Los archivos de referencia viajan con las pruebas: en CI la ruta del código fuente no existe (/_/). -->
+    <None Include="Format\Golden\*.tkdb" CopyToOutputDirectory="PreserveNewest" LinkBase="Format\Golden" />
+  </ItemGroup>
+
 </Project>

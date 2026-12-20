@@ -132,7 +132,7 @@ public sealed class GoldenFileTests
     {
         foreach (var (file, password) in All)
         {
-            var path = Golden(file);
+            var path = Source(file);
             File.Delete(path);
             await using var db = await OpenAsync(path, password);
             await using var tx = await db.BeginWriteAsync(Ct);
@@ -172,5 +172,9 @@ public sealed class GoldenFileTests
         return path;
     }
 
-    private static string Golden(string file, [CallerFilePath] string here = "") => Path.Combine(Path.GetDirectoryName(here)!, "Golden", file);
+    /// <summary>La copia junto a las pruebas: con un build determinista (CI) la ruta del código fuente es <c>/_/</c>.</summary>
+    private static string Golden(string file) => Path.Combine(AppContext.BaseDirectory, "Format", "Golden", file);
+
+    /// <summary>El archivo en el código fuente, que sólo escribe <see cref="Write_the_golden_files"/> en una máquina de desarrollo.</summary>
+    private static string Source(string file, [CallerFilePath] string here = "") => Path.Combine(Path.GetDirectoryName(here)!, "Golden", file);
 }
