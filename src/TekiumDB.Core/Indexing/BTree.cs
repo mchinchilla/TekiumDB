@@ -166,6 +166,23 @@ internal sealed class BTree
         RangeCoreAsync(source, root, null, from, to, cancellationToken);
 
     /// <summary>
+    /// Scans keys from <paramref name="from"/> (inclusive; empty means the first key) up to <paramref name="to"/>
+    /// (exclusive; empty means no upper bound), in order or, if <paramref name="descending"/>, from the last of them
+    /// to the first. Stopping the enumeration reads nothing more.
+    /// </summary>
+    /// <remarks>Like the scan in order: each entry is valid until the enumerator advances.</remarks>
+    public static IAsyncEnumerable<BTreeEntry> RangeAsync(
+        IPageSource source,
+        PageNumber root,
+        ReadOnlyMemory<byte> from,
+        ReadOnlyMemory<byte> to,
+        bool descending,
+        CancellationToken cancellationToken) =>
+        descending
+            ? RangeDescendingCoreAsync(source, root, null, from, to, cancellationToken)
+            : RangeCoreAsync(source, root, null, from, to, cancellationToken);
+
+    /// <summary>
     /// The keys whose value differs between two states of a tree, in key order. A page both states
     /// share holds the same entries in both, because committed pages are never overwritten: the
     /// comparison steps over it without reading it, so its cost follows what changed, not the size of
@@ -729,6 +746,132 @@ internal sealed class BTree
                 }
 
                 index = 0;
+            }
+        }
+        finally
+        {
+            for (var i = 0; i < held; i++)
+            {
+                pages[i].Dispose();
+            }
+
+            owned?.Dispose();
+            if (large is not null)
+            {
+                ArrayPool<byte>.Shared.Return(large);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The scan in order, mirrored: down the path of <paramref name="to"/>, the leaf from right to left, then up until
+    /// some ancestor still has a child to the left and down its rightmost path.
+    /// </summary>
+    private static async IAsyncEnumerable<BTreeEntry> RangeDescendingCoreAsync(
+        IPageSource source,
+        PageNumber root,
+        Pager? latestOf,
+        ReadOnlyMemory<byte> from,
+        ReadOnlyMemory<byte> to,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        ReadSnapshot? owned = latestOf?.BeginRead();
+        if (owned is { } snapshot)
+        {
+            root = snapshot.Root;
+        }
+
+        var pages = new PageLease[MaxDepth];
+        var indexes = new int[MaxDepth];
+        var depth = 0;
+        var held = 0;
+        byte[]? large = null;
+        try
+        {
+            if (root.IsNone)
+            {
+                yield break;
+            }
+
+            pages[0] = await source.PinAsync(root, cancellationToken).ConfigureAwait(false);
+            held = 1;
+            while (!BTreeNode.IsLeaf(pages[depth].Span))
+            {
+                // The upper bound is exclusive: the child left of the first separator at or past it holds what is below.
+                indexes[depth] = to.IsEmpty ? BTreeNode.Count(pages[depth].Span) : BTreeNode.LowerBound(pages[depth].Span, to.Span, out _);
+                var child = BTreeNode.Child(pages[depth].Span, indexes[depth]);
+                pages[depth + 1] = await source.PinAsync(child, cancellationToken).ConfigureAwait(false);
+                depth++;
+                held++;
+            }
+
+            var index = (to.IsEmpty ? BTreeNode.Count(pages[depth].Span) : BTreeNode.LowerBound(pages[depth].Span, to.Span, out _)) - 1;
+            while (true)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var leaf = pages[depth].Payload;
+                for (; index >= 0; index--)
+                {
+                    BTreeNode.LeafKeyRange(leaf.Span, index, out var keyOffset, out var keyLength);
+                    if (!from.IsEmpty && leaf.Span.Slice(keyOffset, keyLength).SequenceCompareTo(from.Span) < 0)
+                    {
+                        yield break;
+                    }
+
+                    BTreeNode.LeafValueRange(leaf.Span, index, out var valueOffset, out var valueLength);
+                    if (!BTreeNode.IsOverflow(leaf.Span, index))
+                    {
+                        yield return new BTreeEntry(
+                            leaf.Slice(keyOffset, keyLength), leaf.Slice(valueOffset, valueLength));
+                        continue;
+                    }
+
+                    BTreeNode.ReadOverflowReference(
+                        leaf.Span.Slice(valueOffset, valueLength), out var length, out var first);
+                    if (large is null || large.Length < length)
+                    {
+                        if (large is not null)
+                        {
+                            ArrayPool<byte>.Shared.Return(large);
+                        }
+
+                        large = null;
+                        large = ArrayPool<byte>.Shared.Rent(length);
+                    }
+
+                    await ReadChainAsync(source, first, large.AsMemory(0, length), cancellationToken)
+                        .ConfigureAwait(false);
+                    yield return new BTreeEntry(leaf.Slice(keyOffset, keyLength), large.AsMemory(0, length));
+                }
+
+                pages[depth].Dispose();
+                held--;
+                while (depth > 0 && indexes[depth - 1] == 0)
+                {
+                    depth--;
+                    pages[depth].Dispose();
+                    held--;
+                }
+
+                if (depth == 0)
+                {
+                    yield break;
+                }
+
+                indexes[depth - 1]--;
+                var previous = BTreeNode.Child(pages[depth - 1].Span, indexes[depth - 1]);
+                pages[depth] = await source.PinAsync(previous, cancellationToken).ConfigureAwait(false);
+                held++;
+                while (!BTreeNode.IsLeaf(pages[depth].Span))
+                {
+                    indexes[depth] = BTreeNode.Count(pages[depth].Span);
+                    var child = BTreeNode.Child(pages[depth].Span, indexes[depth]);
+                    pages[depth + 1] = await source.PinAsync(child, cancellationToken).ConfigureAwait(false);
+                    depth++;
+                    held++;
+                }
+
+                index = BTreeNode.Count(pages[depth].Span) - 1;
             }
         }
         finally

@@ -166,7 +166,20 @@ public sealed class Table<T> : TekiumDb.ITable
     public IAsyncEnumerable<T> QueryAsync(TkFilter<T> filter, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(filter);
-        return QueryLatestAsync(filter, cancellationToken);
+        return QueryLatestAsync(filter, false, cancellationToken);
+    }
+
+    /// <summary>Reads the rows of the latest commit that meet a filter, in the order given.</summary>
+    /// <param name="filter">The conditions, built from the <c>Fields</c> of the row type.</param>
+    /// <param name="order">
+    /// <see cref="TkOrder.Descending"/> gives the same rows as <see cref="TkOrder.Ascending"/>, from the last to the first.
+    /// </param>
+    /// <param name="cancellationToken">Cancels the query.</param>
+    /// <returns>The rows, in the order of whatever was used to find them, or its reverse. The commit stays pinned until the enumeration ends.</returns>
+    public IAsyncEnumerable<T> QueryAsync(TkFilter<T> filter, TkOrder order, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(filter);
+        return QueryLatestAsync(filter, Descending(order), cancellationToken);
     }
 
     /// <summary>Reads the rows the transaction sees that meet a filter, through an index when one fits.</summary>
@@ -175,7 +188,19 @@ public sealed class Table<T> : TekiumDb.ITable
     /// <param name="cancellationToken">Cancels the query.</param>
     /// <returns>The rows, in the order of whatever was used to find them: the index, or else the key.</returns>
     public IAsyncEnumerable<T> QueryAsync(
-        TkTransaction transaction, TkFilter<T> filter, CancellationToken cancellationToken = default)
+        TkTransaction transaction, TkFilter<T> filter, CancellationToken cancellationToken = default) =>
+        QueryAsync(transaction, filter, TkOrder.Ascending, cancellationToken);
+
+    /// <summary>Reads the rows the transaction sees that meet a filter, in the order given.</summary>
+    /// <param name="transaction">A read transaction, or the write transaction. Do not change the table while enumerating it.</param>
+    /// <param name="filter">The conditions, built from the <c>Fields</c> of the row type.</param>
+    /// <param name="order">
+    /// <see cref="TkOrder.Descending"/> gives the same rows as <see cref="TkOrder.Ascending"/>, from the last to the first.
+    /// </param>
+    /// <param name="cancellationToken">Cancels the query.</param>
+    /// <returns>The rows, in the order of whatever was used to find them, or its reverse.</returns>
+    public IAsyncEnumerable<T> QueryAsync(
+        TkTransaction transaction, TkFilter<T> filter, TkOrder order, CancellationToken cancellationToken = default)
     {
         Check(transaction);
         ArgumentNullException.ThrowIfNull(filter);
@@ -185,6 +210,7 @@ public sealed class Table<T> : TekiumDb.ITable
             (transaction as TkReadTransaction)?.SnapshotId ?? 0,
             transaction as TkWriteTransaction,
             filter,
+            Descending(order),
             cancellationToken);
     }
 
@@ -1461,12 +1487,19 @@ public sealed class Table<T> : TekiumDb.ITable
         }
     }
 
+    private static bool Descending(TkOrder order) => order switch
+    {
+        TkOrder.Ascending => false,
+        TkOrder.Descending => true,
+        _ => throw new ArgumentOutOfRangeException(nameof(order), order, "Not an order."),
+    };
+
     private async IAsyncEnumerable<T> QueryLatestAsync(
-        TkFilter<T> filter, [EnumeratorCancellation] CancellationToken cancellationToken)
+        TkFilter<T> filter, bool descending, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         using var snapshot = _database.Pager.BeginRead();
         var rows = QueryCoreAsync(
-            _database.Pager, snapshot.Root, snapshot.Snapshot.TransactionId.Value, null, filter, cancellationToken);
+            _database.Pager, snapshot.Root, snapshot.Snapshot.TransactionId.Value, null, filter, descending, cancellationToken);
         await foreach (var row in rows.ConfigureAwait(false))
         {
             yield return row;
@@ -1479,6 +1512,7 @@ public sealed class Table<T> : TekiumDb.ITable
         ulong snapshotId,
         TkWriteTransaction? writer,
         TkFilter<T> filter,
+        bool descending,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         var terms = filter.Normalize();
@@ -1525,6 +1559,7 @@ public sealed class Table<T> : TekiumDb.ITable
                 }
 
                 stretches.Sort(static (a, b) => a.Low.AsSpan().SequenceCompareTo(b.Low));
+                var merged = new List<(byte[] Low, byte[] High)>();
                 for (var i = 0; i < stretches.Count;)
                 {
                     var (low, high) = stretches[i++];
@@ -1534,8 +1569,15 @@ public sealed class Table<T> : TekiumDb.ITable
                         i++;
                     }
 
+                    merged.Add((low, high));
+                }
+
+                // Descending: the joined stretches from the last, each read from its end.
+                for (var m = 0; m < merged.Count; m++)
+                {
+                    var (low, high) = merged[descending ? merged.Count - 1 - m : m];
                     byte[] past = [.. high, 0];
-                    var rows = BTree.RangeAsync(source, root, low, past, cancellationToken);
+                    var rows = BTree.RangeAsync(source, root, low, past, descending, cancellationToken);
                     await foreach (var entry in rows.ConfigureAwait(false))
                     {
                         var plan = await PlanAsync(entry.Value, source, catalogRoot, writer, cancellationToken).ConfigureAwait(false);
@@ -1550,7 +1592,7 @@ public sealed class Table<T> : TekiumDb.ITable
             else if (choice.Access is TkAccess.IndexScan or TkAccess.UniqueLookup)
             {
                 primaryKey = ArrayPool<byte>.Shared.Rent(_database.Tree.MaxKeySize);
-                var entries = BTree.RangeAsync(source, states[choice.Index].Root, choice.From, choice.To, cancellationToken);
+                var entries = BTree.RangeAsync(source, states[choice.Index].Root, choice.From, choice.To, descending, cancellationToken);
                 await foreach (var entry in entries.ConfigureAwait(false))
                 {
                     // The entry points into its page: the key of the row is copied before reading anything else.
@@ -1573,7 +1615,7 @@ public sealed class Table<T> : TekiumDb.ITable
             }
             else
             {
-                var entries = BTree.RangeAsync(source, root, choice.From, choice.To, cancellationToken);
+                var entries = BTree.RangeAsync(source, root, choice.From, choice.To, descending, cancellationToken);
                 await foreach (var entry in entries.ConfigureAwait(false))
                 {
                     var plan = await PlanAsync(entry.Value, source, catalogRoot, writer, cancellationToken).ConfigureAwait(false);

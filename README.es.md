@@ -205,6 +205,7 @@ var plan = await orders.ExplainAsync(recent);                  // IndexScan, "Cu
 | Qué | Cómo |
 | --- | --- |
 | Condiciones | `EqualTo`, `LessThan`, `AtMost`, `GreaterThan`, `AtLeast`, `Between`, `IsNull`, `IsNotNull`, unidas con `And`. Se puede filtrar por cualquier columna; si ningún índice sirve, se recorre la tabla |
+| Orden de las filas | El de lo que las encuentra: el índice, o si no la llave. `QueryAsync(filter, TkOrder.Descending)` da las mismas filas de la última a la primera, y cortar la enumeración no lee más: las pocas más recientes de un rango grande cuestan lo que esas pocas. Las capas SQL y LINQ todavía ordenan `ORDER BY … DESC` por su cuenta |
 | Orden de los valores | El de `CompareTo`, con dos salvedades: el texto compara por punto de código Unicode (sin cultura), y una fila sin valor no cumple ninguna comparación salvo `IsNull` |
 | Índice sobre expresión | `[TkIndex]` sobre una propiedad calculada (sin `set`). Debe ser determinista y depender sólo de las columnas de su fila. Si su código cambia, el índice se reconstruye solo |
 | Índice parcial | `Where` nombra una propiedad `bool` cuyo cuerpo compara columnas con constantes unidas por `&&`. Sólo se usa cuando la consulta implica esa condición; si el motor no puede probarlo, lo ignora |

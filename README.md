@@ -205,6 +205,7 @@ var plan = await orders.ExplainAsync(recent);                  // IndexScan, "Cu
 | What | How |
 | --- | --- |
 | Conditions | `EqualTo`, `LessThan`, `AtMost`, `GreaterThan`, `AtLeast`, `Between`, `IsNull`, `IsNotNull`, joined with `And`. Any column can be filtered on; if no index helps, the table is scanned |
+| Order of the rows | That of what finds them: the index, or else the key. `QueryAsync(filter, TkOrder.Descending)` gives the same rows from the last to the first, and stopping the enumeration reads nothing more: the newest few of a large range cost about as much as those few. The SQL and LINQ layers still sort `ORDER BY … DESC` themselves |
 | Order of values | That of `CompareTo`, with two exceptions: text compares by Unicode code point (no culture), and a row with no value satisfies no comparison other than `IsNull` |
 | Expression index | `[TkIndex]` on a computed property (no `set`). It must be deterministic and depend only on the columns of its row. If its code changes, the index rebuilds itself |
 | Partial index | `Where` names a `bool` property whose body compares columns with constants joined by `&&`. It is used only when the query implies that condition; if the engine cannot prove it, the index is ignored |
