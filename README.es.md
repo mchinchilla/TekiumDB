@@ -674,7 +674,9 @@ builder.Services.AddHealthChecks().AddTekiumDb(_ => db);                // Tekiu
 
 ## Herramientas
 
-`tkdb` es una herramienta de línea de comandos para archivos `.tkdb` cerrados. Ninguno de sus comandos cambia el archivo que recibe, salvo `passwd`.
+`tkdb` es una herramienta de línea de comandos para archivos `.tkdb` cerrados. Ninguno de sus comandos cambia el archivo que recibe, salvo `passwd`; los demás leen también un archivo de sólo lectura.
+
+Es un ejecutable nativo, compilado con Native AOT, para Linux (x64 y ARM64, glibc y musl), macOS (Apple Silicon e Intel) y Windows (x64 y ARM64). `dotnet tool install -g TekiumDB.Tool` instala el de la plataforma donde corre; en cualquier otra, una versión que pide el runtime de .NET 11. Sin .NET, cada [Release](https://github.com/mchinchilla/TekiumDB/releases) trae `tkdb` comprimido para cada plataforma, con sus `SHA256SUMS`. En macOS, un archivo bajado con el navegador queda en cuarentena hasta `xattr -d com.apple.quarantine tkdb`.
 
 ```bash
 tkdb info    app.tkdb                              # lo que dice la cabecera; no pide contraseña

@@ -18,7 +18,7 @@ TekiumDB keeps everything in a single `.tkdb` file and is 100 % managed code. It
 | `TekiumDB.Caching` | `IDistributedCache` in a local file |
 | `TekiumDB.DataProtection` | ASP.NET Core Data Protection keys in the database |
 | `TekiumDB.HealthChecks` | Health checks |
-| `TekiumDB.Tool` | `tkdb`: inspect, check, compact, repair and change the password of `.tkdb` files |
+| `TekiumDB.Tool` | `tkdb`: inspect, check, compact, repair and change the password of `.tkdb` files. A native executable (Native AOT) for Linux, macOS and Windows, x64 and ARM64 |
 
 ```bash
 dotnet add package TekiumDB              # any other package brings it too, with its source generator
