@@ -17,7 +17,13 @@ cd "$(dirname "$0")/.."
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-dotnet pack src/TekiumDB.Cli -c Release -r "$rid" -p:Version="$version" -o "$packages"
+# Con Xcode 15 y 16 el SDK enlaza con el linker viejo (-ld_classic), que en osx-x64 rechaza un puntero sin
+# alinear de libSystem.Net.Security.Native: el smoke de AOT no enlaza. Con el nuevo enlaza, y desde Xcode 17
+# el SDK ya lo usa. Se usa el mismo para tkdb y para el smoke.
+native=()
+case "$rid" in osx-*) native=(-p:UseLdClassicXCodeLinker=false) ;; esac
+
+dotnet pack src/TekiumDB.Cli -c Release -r "$rid" -p:Version="$version" ${native[@]+"${native[@]}"} -o "$packages"
 
 # El paquete que apunta a los RID sólo hace falta para instalar aquí: el que se publica lo hace el job de Linux.
 dotnet pack src/TekiumDB.Cli -c Release -p:Version="$version" -o "$work/pointer"
@@ -38,7 +44,7 @@ golden=tests/TekiumDB.Core.Tests/Format/Golden
 "$tkdb" check "$golden/v2-plain.tkdb" | tee "$work/check.txt"
 grep -q "Nothing wrong was found." "$work/check.txt"
 
-dotnet publish tests/TekiumDB.AotSmoke -c Release -r "$rid" -o "$work/aot"
+dotnet publish tests/TekiumDB.AotSmoke -c Release -r "$rid" ${native[@]+"${native[@]}"} -o "$work/aot"
 "$work/aot/TekiumDB.AotSmoke"
 
 if [[ -n "$archives" ]]; then
